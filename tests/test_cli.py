@@ -2,8 +2,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 import korto_archiver.cli as cli
 
 
@@ -76,7 +74,6 @@ def test_missing_is_archived_falls_back_to_api_view(monkeypatch, tmp_path):
     assert items == [_item("333", is_archived=True)]
 
 
-@pytest.mark.skip(reason="fails until manifest paths are relative to the archive directory")
 def test_manifest_paths_are_relative_to_output_directory(monkeypatch, tmp_path):
     class Client(FakeClient):
         def get_message(self, message_type: str, message_id: str | int) -> dict[str, Any]:
