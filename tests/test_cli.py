@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import Any
 
 import korto_archiver.cli as cli
@@ -71,3 +72,49 @@ def test_missing_is_archived_falls_back_to_api_view(monkeypatch, tmp_path):
     items = _run_lists(monkeypatch, tmp_path, {False: [], True: [item]})
 
     assert items == [_item("333", is_archived=True)]
+
+
+def test_manifest_paths_are_relative_to_output_directory(monkeypatch, tmp_path):
+    class Client(FakeClient):
+        def get_message(self, message_type: str, message_id: str | int) -> dict[str, Any]:
+            return {
+                "id": str(message_id),
+                "type": message_type,
+                "subject": "Test",
+                "datetime": "25.11.2026 10:47",
+                "from": "Mari",
+                "to": "All residents",
+                "body": "Hello",
+                "attachments": [{"id": "9", "filename": "plan.txt", "download_url": "https://example.invalid/plan"}],
+                "replies": [
+                    {
+                        "id": "42",
+                        "datetime": "25.11.2026 11:00",
+                        "from": "Jaan",
+                        "body": "Reply",
+                        "attachments": [
+                            {"id": "10", "filename": "photo.txt", "download_url": "https://example.invalid/photo"}
+                        ],
+                    }
+                ],
+            }
+
+        def download(self, url: str) -> bytes:
+            return b"file-bytes"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "KortoClient", lambda *a, **kw: Client({False: [_item("108554")], True: []}))
+    output = Path("archive-kotka")
+    args = cli.build_parser().parse_args(["--output", str(output), "--cookie", "test-cookie"])
+    assert cli.run(args) == 0
+
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    record = manifest["messages"]["discussion-108554"]
+    assert record["message_json"] == "messages/discussion-108554/message.json"
+    assert record["email"] == "messages/discussion-108554/message.eml"
+    assert record["attachments"][0]["path"] == "attachments/9-plan.txt"
+    assert record["replies"][0]["attachments"][0]["path"] == "attachments/10-photo.txt"
+    stored = json.dumps(record)
+    assert "archive-kotka" not in stored
+    assert (output / record["message_json"]).is_file()
+    assert (output / record["email"]).is_file()

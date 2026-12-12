@@ -24,6 +24,26 @@ def _read_manifest(path: Path) -> dict[str, Any]:
     return data
 
 
+def _archive_relative(path: Path, output: Path) -> str:
+    """Return ``path`` relative to the archive directory.
+
+    Manifest paths must not include the output directory name, so the archive
+    stays valid if that directory is renamed or moved.
+    """
+    return Path(os.path.relpath(path, output)).as_posix()
+
+
+def _with_archive_paths(records: list[dict[str, Any]], output: Path) -> list[dict[str, Any]]:
+    updated: list[dict[str, Any]] = []
+    for record in records:
+        item = dict(record)
+        raw = item.get("path")
+        if raw:
+            item["path"] = _archive_relative(Path(raw), output)
+        updated.append(item)
+    return updated
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Archive messages from Korto to JSON, EML, and attachment files.")
     parser.add_argument("--output", type=Path, default=Path("archive"), help="Archive directory (default: %(default)s)")
@@ -108,7 +128,14 @@ def run(args: argparse.Namespace) -> int:
                         parent_message_id=parent_mid,
                         reply_index=index,
                     )
-                    reply_records.append({"id": reply_id, "datetime": reply.get("datetime"), "from": reply.get("from"), "attachments": reply_attachments})
+                    reply_records.append(
+                        {
+                            "id": reply_id,
+                            "datetime": reply.get("datetime"),
+                            "from": reply.get("from"),
+                            "attachments": _with_archive_paths(reply_attachments, output),
+                        }
+                    )
 
                 manifest["messages"][key] = {
                     "id": message_id,
@@ -117,9 +144,9 @@ def run(args: argparse.Namespace) -> int:
                     "datetime": detail.get("datetime") or list_item.get("datetime"),
                     "is_archived": detail.get("is_archived", list_item.get("is_archived")),
                     "edit_datetime": detail.get("edit_datetime"),
-                    "message_json": str(detail_path),
-                    "email": str(folder / "message.eml"),
-                    "attachments": attachment_records,
+                    "message_json": _archive_relative(detail_path, output),
+                    "email": _archive_relative(folder / "message.eml", output),
+                    "attachments": _with_archive_paths(attachment_records, output),
                     "replies": reply_records,
                     "poll_count": len(detail.get("polls") or []),
                 }
