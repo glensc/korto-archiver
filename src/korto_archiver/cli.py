@@ -30,7 +30,7 @@ def _archive_relative(path: Path, output: Path) -> str:
     Manifest paths must not include the output directory name, so the archive
     stays valid if that directory is renamed or moved.
     """
-    return path.resolve().relative_to(output.resolve()).as_posix()
+    return Path(os.path.relpath(path, output)).as_posix()
 
 
 def _with_archive_paths(records: list[dict[str, Any]], output: Path) -> list[dict[str, Any]]:
