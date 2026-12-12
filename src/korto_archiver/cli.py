@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
@@ -10,38 +9,7 @@ from typing import Any
 from . import __version__
 from .archive import message_key, write_email, write_json
 from .client import KortoAPIError, KortoClient
-
-
-def _read_manifest(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {"version": 1, "messages": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Cannot read manifest {path}: {exc}") from exc
-    if not isinstance(data.get("messages"), dict):
-        raise RuntimeError(f"Manifest {path} has an invalid messages field")
-    return data
-
-
-def _archive_relative(path: Path, output: Path) -> str:
-    """Return ``path`` relative to the archive directory.
-
-    Manifest paths must not include the output directory name, so the archive
-    stays valid if that directory is renamed or moved.
-    """
-    return Path(os.path.relpath(path, output)).as_posix()
-
-
-def _with_archive_paths(records: list[dict[str, Any]], output: Path) -> list[dict[str, Any]]:
-    updated: list[dict[str, Any]] = []
-    for record in records:
-        item = dict(record)
-        raw = item.get("path")
-        if raw:
-            item["path"] = _archive_relative(Path(raw), output)
-        updated.append(item)
-    return updated
+from .manifest import Manifest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -63,13 +31,8 @@ def run(args: argparse.Namespace) -> int:
     output: Path = args.output
     messages_dir = output / "messages"
     attachments_dir = output / "attachments"
-    manifest_path = output / "manifest.json"
-    manifest = _read_manifest(manifest_path)
-    manifest.setdefault("version", 1)
-    manifest.setdefault("messages", {})
-    if manifest.get("apartment_id") is not None and str(manifest["apartment_id"]) != str(args.apartment_id):
-        raise RuntimeError("This archive belongs to another apartment; use a different --output directory")
-    manifest["apartment_id"] = str(args.apartment_id)
+    manifest = Manifest.load(output)
+    manifest.bind_apartment(args.apartment_id)
 
     with KortoClient(args.cookie, apartment_id=args.apartment_id, api_url=args.api_url) as client:
         # The archived and non-archived views can return the same message, so
@@ -94,8 +57,7 @@ def run(args: argparse.Namespace) -> int:
             key = message_key(message_type, message_id)
             folder = messages_dir / key
             detail_path = folder / "message.json"
-            record = manifest["messages"].get(key)
-            if record and detail_path.exists() and not args.refresh:
+            if manifest.contains(key) and detail_path.exists() and not args.refresh:
                 skipped_count += 1
                 continue
 
@@ -128,40 +90,32 @@ def run(args: argparse.Namespace) -> int:
                         parent_message_id=parent_mid,
                         reply_index=index,
                     )
-                    reply_records.append(
-                        {
-                            "id": reply_id,
-                            "datetime": reply.get("datetime"),
-                            "from": reply.get("from"),
-                            "attachments": _with_archive_paths(reply_attachments, output),
-                        }
-                    )
+                    reply_records.append(manifest.reply_entry(reply_id, reply, reply_attachments))
 
-                manifest["messages"][key] = {
-                    "id": message_id,
-                    "type": message_type,
-                    "subject": detail.get("subject") or list_item.get("subject"),
-                    "datetime": detail.get("datetime") or list_item.get("datetime"),
-                    "is_archived": detail.get("is_archived", list_item.get("is_archived")),
-                    "edit_datetime": detail.get("edit_datetime"),
-                    "message_json": _archive_relative(detail_path, output),
-                    "email": _archive_relative(folder / "message.eml", output),
-                    "attachments": _with_archive_paths(attachment_records, output),
-                    "replies": reply_records,
-                    "poll_count": len(detail.get("polls") or []),
-                }
-                if record:
+                existed = manifest.contains(key)
+                manifest.upsert(
+                    key=key,
+                    message_id=message_id,
+                    message_type=message_type,
+                    detail=detail,
+                    list_item=list_item,
+                    detail_path=detail_path,
+                    email_path=folder / "message.eml",
+                    attachments=attachment_records,
+                    replies=reply_records,
+                )
+                if existed:
                     updated_count += 1
                 else:
                     new_count += 1
-                write_json(manifest_path, manifest)
+                manifest.save()
                 print(f"Archived {message_type}/{message_id}: {detail.get('subject') or '(no subject)'}")
             except (KortoAPIError, OSError, RuntimeError, ValueError) as exc:
-                manifest["messages"].pop(key, None)
+                manifest.discard(key)
                 print(f"error: failed to archive {message_type}/{message_id}: {exc}", file=sys.stderr)
                 # Continue so one inaccessible message does not prevent the rest of the archive.
 
-    write_json(manifest_path, manifest)
+    manifest.save()
     print(f"Done. New: {new_count}; refreshed: {updated_count}; already archived locally: {skipped_count}")
     print(f"Archive directory: {output.resolve()}")
     if skipped_count:
