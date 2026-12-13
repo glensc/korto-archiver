@@ -4,11 +4,12 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Any
 
 from . import __version__
-from .archive import message_key, write_email, write_json
+from .archive import write_json
+from .archiver import MessageArchiver
 from .client import KortoAPIError, KortoClient
+from .layout import ArchiveLayout
 from .listed import ListedMessages
 from .manifest import Manifest
 
@@ -30,12 +31,12 @@ def run(args: argparse.Namespace) -> int:
         return 2
 
     output: Path = args.output
-    messages_dir = output / "messages"
-    attachments_dir = output / "attachments"
+    layout = ArchiveLayout(output)
     manifest = Manifest.load(output)
     manifest.bind_apartment(args.apartment_id)
 
     with KortoClient(args.cookie, apartment_id=args.apartment_id, api_url=args.api_url) as client:
+        archiver = MessageArchiver(client, layout)
         # The archived and non-archived views can return the same message, so
         # keep one entry per (type, id) and save a single deduplicated list.
         listed = ListedMessages()
@@ -45,67 +46,25 @@ def run(args: argparse.Namespace) -> int:
             for item in listed.add_many(items, archived=archived):
                 print(f"warning: skipping list item without id/type: {item!r}", file=sys.stderr)
 
-        write_json(output / "lists" / "messages.json", listed.values())
+        write_json(layout.listed_messages_path, listed.values())
         print(f"Found {len(listed)} unique message IDs")
         new_count = updated_count = skipped_count = 0
         for ref, list_item in listed.in_archive_order():
             message_type, message_id = ref.message_type, ref.id
-            key = message_key(message_type, message_id)
-            folder = messages_dir / key
-            detail_path = folder / "message.json"
-            if manifest.contains(key) and detail_path.exists() and not args.refresh:
+            key = layout.key(ref)
+            if manifest.contains(key) and layout.detail_path(ref).exists() and not args.refresh:
                 skipped_count += 1
                 continue
 
             try:
-                detail = client.get_message(message_type, message_id)
-                write_json(detail_path, detail)
-                attachment_records = write_email(
-                    message=detail,
-                    email_path=folder / "message.eml",
-                    attachment_dir=attachments_dir,
-                    download=client.download,
-                    message_type=message_type,
-                    message_id=message_id,
-                )
-                parent_mid = f"<korto-{message_type.lower()}-{message_id}@korto-archive.local>"
-                reply_records: list[dict[str, Any]] = []
-                for index, reply in enumerate(detail.get("replies") or [], start=1):
-                    reply_id = str(reply.get("id") or f"{message_id}-reply-{index}")
-                    reply_folder = folder / "replies"
-                    reply_for_email = dict(reply)
-                    reply_for_email["subject"] = detail.get("subject") or "(No subject)"
-                    reply_for_email["to"] = reply.get("new_to") or detail.get("to") or "Korto residents"
-                    reply_attachments = write_email(
-                        message=reply_for_email,
-                        email_path=reply_folder / f"{index:03d}-{message_key('reply', reply_id)}.eml",
-                        attachment_dir=attachments_dir,
-                        download=client.download,
-                        message_type=f"{message_type}-reply",
-                        message_id=reply_id,
-                        parent_message_id=parent_mid,
-                        reply_index=index,
-                    )
-                    reply_records.append(manifest.reply_entry(reply_id, reply, reply_attachments))
-
-                existed = manifest.contains(key)
-                manifest.upsert(
-                    key=key,
-                    message_id=message_id,
-                    message_type=message_type,
-                    detail=detail,
-                    list_item=list_item,
-                    detail_path=detail_path,
-                    email_path=folder / "message.eml",
-                    attachments=attachment_records,
-                    replies=reply_records,
-                )
+                result = archiver.archive(ref, list_item)
+                existed = manifest.upsert(result)
                 if existed:
                     updated_count += 1
                 else:
                     new_count += 1
                 manifest.save()
-                print(f"Archived {message_type}/{message_id}: {detail.get('subject') or '(no subject)'}")
+                print(f"Archived {message_type}/{message_id}: {result.detail.get('subject') or '(no subject)'}")
             except (KortoAPIError, OSError, RuntimeError, ValueError) as exc:
                 manifest.discard(key)
                 print(f"error: failed to archive {message_type}/{message_id}: {exc}", file=sys.stderr)

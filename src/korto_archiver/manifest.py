@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .archive import write_json
+from .models import ArchivedMessage, ArchivedReply
 
 
 def _archive_relative(path: Path, output: Path) -> str:
@@ -61,40 +62,33 @@ class Manifest:
             return False
         return bool(messages.get(key))
 
-    def reply_entry(self, reply_id: str, reply: dict[str, Any], attachments: list[dict[str, Any]]) -> dict[str, Any]:
+    def _reply_record(self, reply: ArchivedReply) -> dict[str, Any]:
         return {
-            "id": reply_id,
-            "datetime": reply.get("datetime"),
-            "from": reply.get("from"),
-            "attachments": _with_archive_paths(attachments, self._output),
+            "id": reply.id,
+            "datetime": reply.datetime,
+            "from": reply.sender,
+            "attachments": _with_archive_paths(reply.attachments, self._output),
         }
 
-    def upsert(
-        self,
-        key: str,
-        message_id: str,
-        message_type: str,
-        detail: dict[str, Any],
-        list_item: dict[str, Any],
-        detail_path: Path,
-        email_path: Path,
-        attachments: list[dict[str, Any]],
-        replies: list[dict[str, Any]],
-    ) -> None:
+    def upsert(self, archived: ArchivedMessage) -> bool:
+        existed = self.contains(archived.key)
+        detail = archived.detail
+        list_item = archived.list_item
         messages = self._data.setdefault("messages", {})
-        messages[key] = {
-            "id": message_id,
-            "type": message_type,
+        messages[archived.key] = {
+            "id": archived.ref.id,
+            "type": archived.ref.message_type,
             "subject": detail.get("subject") or list_item.get("subject"),
             "datetime": detail.get("datetime") or list_item.get("datetime"),
             "is_archived": detail.get("is_archived", list_item.get("is_archived")),
             "edit_datetime": detail.get("edit_datetime"),
-            "message_json": _archive_relative(detail_path, self._output),
-            "email": _archive_relative(email_path, self._output),
-            "attachments": _with_archive_paths(attachments, self._output),
-            "replies": replies,
+            "message_json": _archive_relative(archived.detail_path, self._output),
+            "email": _archive_relative(archived.email_path, self._output),
+            "attachments": _with_archive_paths(archived.attachments, self._output),
+            "replies": [self._reply_record(reply) for reply in archived.replies],
             "poll_count": len(detail.get("polls") or []),
         }
+        return existed
 
     def discard(self, key: str) -> None:
         messages = self._data.get("messages")
