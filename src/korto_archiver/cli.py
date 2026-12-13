@@ -4,13 +4,13 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Any
 
 from . import __version__
 from .archive import message_key, write_email, write_json
 from .client import KortoAPIError, KortoClient
 from .listed import ListedMessages
 from .manifest import Manifest
+from .models import ArchivedMessage, ArchivedReply
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,7 +69,7 @@ def run(args: argparse.Namespace) -> int:
                     message_id=message_id,
                 )
                 parent_mid = f"<korto-{message_type.lower()}-{message_id}@korto-archive.local>"
-                reply_records: list[dict[str, Any]] = []
+                replies: list[ArchivedReply] = []
                 for index, reply in enumerate(detail.get("replies") or [], start=1):
                     reply_id = str(reply.get("id") or f"{message_id}-reply-{index}")
                     reply_folder = folder / "replies"
@@ -86,20 +86,26 @@ def run(args: argparse.Namespace) -> int:
                         parent_message_id=parent_mid,
                         reply_index=index,
                     )
-                    reply_records.append(manifest.reply_entry(reply_id, reply, reply_attachments))
+                    replies.append(
+                        ArchivedReply(
+                            id=reply_id,
+                            datetime=reply.get("datetime"),
+                            sender=reply.get("from"),
+                            attachments=reply_attachments,
+                        )
+                    )
 
-                existed = manifest.contains(key)
-                manifest.upsert(
+                result = ArchivedMessage(
+                    ref=ref,
                     key=key,
-                    message_id=message_id,
-                    message_type=message_type,
                     detail=detail,
                     list_item=list_item,
                     detail_path=detail_path,
                     email_path=folder / "message.eml",
                     attachments=attachment_records,
-                    replies=reply_records,
+                    replies=replies,
                 )
+                existed = manifest.upsert(result)
                 if existed:
                     updated_count += 1
                 else:
