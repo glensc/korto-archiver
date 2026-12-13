@@ -12,6 +12,7 @@ from .client import KortoAPIError, KortoClient
 from .layout import ArchiveLayout
 from .listed import ListedMessages
 from .manifest import Manifest
+from .session import ArchiveSession
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,7 +37,6 @@ def run(args: argparse.Namespace) -> int:
     manifest.bind_apartment(args.apartment_id)
 
     with KortoClient(args.cookie, apartment_id=args.apartment_id, api_url=args.api_url) as client:
-        archiver = MessageArchiver(client, layout)
         # The archived and non-archived views can return the same message, so
         # keep one entry per (type, id) and save a single deduplicated list.
         listed = ListedMessages()
@@ -48,32 +48,17 @@ def run(args: argparse.Namespace) -> int:
 
         write_json(layout.listed_messages_path, listed.values())
         print(f"Found {len(listed)} unique message IDs")
-        new_count = updated_count = skipped_count = 0
-        for ref, list_item in listed.in_archive_order():
-            message_type, message_id = ref.message_type, ref.id
-            key = layout.key(ref)
-            if manifest.contains(key) and layout.detail_path(ref).exists() and not args.refresh:
-                skipped_count += 1
-                continue
-
-            try:
-                result = archiver.archive(ref, list_item)
-                existed = manifest.upsert(result)
-                if existed:
-                    updated_count += 1
-                else:
-                    new_count += 1
-                manifest.save()
-                print(f"Archived {message_type}/{message_id}: {result.detail.get('subject') or '(no subject)'}")
-            except (KortoAPIError, OSError, RuntimeError, ValueError) as exc:
-                manifest.discard(key)
-                print(f"error: failed to archive {message_type}/{message_id}: {exc}", file=sys.stderr)
-                # Continue so one inaccessible message does not prevent the rest of the archive.
+        stats = ArchiveSession(
+            archiver=MessageArchiver(client, layout),
+            manifest=manifest,
+            layout=layout,
+            refresh=args.refresh,
+        ).run(listed)
 
     manifest.save()
-    print(f"Done. New: {new_count}; refreshed: {updated_count}; already archived locally: {skipped_count}")
+    print(f"Done. New: {stats.new}; refreshed: {stats.updated}; already archived locally: {stats.skipped}")
     print(f"Archive directory: {output.resolve()}")
-    if skipped_count:
+    if stats.skipped:
         print("Note: known messages are skipped unless --refresh is supplied; edits to existing messages are not detected automatically.")
     return 0
 
