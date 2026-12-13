@@ -9,6 +9,7 @@ from typing import Any
 from . import __version__
 from .archive import message_key, write_email, write_json
 from .client import KortoAPIError, KortoClient
+from .listed import ListedMessages
 from .manifest import Manifest
 
 
@@ -37,23 +38,18 @@ def run(args: argparse.Namespace) -> int:
     with KortoClient(args.cookie, apartment_id=args.apartment_id, api_url=args.api_url) as client:
         # The archived and non-archived views can return the same message, so
         # keep one entry per (type, id) and save a single deduplicated list.
-        listed: dict[tuple[str, str], dict[str, Any]] = {}
+        listed = ListedMessages()
         for archived in (False, True):
             items = client.list_messages(archived=archived)
             print(f"Listed {len(items)} {'archived' if archived else 'non-archived'} messages")
-            for item in items:
-                if item.get("id") is None or not item.get("type"):
-                    print(f"warning: skipping list item without id/type: {item!r}", file=sys.stderr)
-                    continue
-                item.setdefault("is_archived", archived)
-                listed[(str(item["type"]), str(item["id"]))] = item
+            for item in listed.add_many(items, archived=archived):
+                print(f"warning: skipping list item without id/type: {item!r}", file=sys.stderr)
 
-        write_json(output / "lists" / "messages.json", list(listed.values()))
+        write_json(output / "lists" / "messages.json", listed.values())
         print(f"Found {len(listed)} unique message IDs")
         new_count = updated_count = skipped_count = 0
-        for (message_type, message_id), list_item in sorted(
-            listed.items(), key=lambda pair: (str(pair[1].get("datetime") or ""), pair[0][0], pair[0][1])
-        ):
+        for ref, list_item in listed.in_archive_order():
+            message_type, message_id = ref.message_type, ref.id
             key = message_key(message_type, message_id)
             folder = messages_dir / key
             detail_path = folder / "message.json"
