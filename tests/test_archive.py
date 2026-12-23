@@ -89,6 +89,20 @@ def _boundaries(path: Path) -> list[str]:
     return [part.get_boundary() for part in parsed.walk() if part.is_multipart()]
 
 
+def test_write_email_omits_date_header_when_datetime_unavailable(tmp_path: Path):
+    msg = _sample_message()
+    msg["datetime"] = None
+    path = _write(msg, tmp_path / "missing-date.eml", tmp_path)
+    parsed = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+    assert parsed["Date"] is None
+    assert parsed["Subject"] == msg["subject"]
+
+    msg["datetime"] = "not-a-date"
+    invalid_path = _write(msg, tmp_path / "invalid-date.eml", tmp_path)
+    invalid_parsed = BytesParser(policy=policy.default).parsebytes(invalid_path.read_bytes())
+    assert invalid_parsed["Date"] is None
+
+
 def test_write_email_is_deterministic(tmp_path: Path):
     msg = _sample_message()
     first = _write(msg, tmp_path / "first.eml", tmp_path)
