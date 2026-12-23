@@ -88,3 +88,7 @@ pytest
 - Message date strings such as `06.05.2026 13:21` are interpreted in `Europe/Tallinn`.
 - Polls are preserved as JSON but not yet rendered into the email body.
 - Gmail import and label assignment are intentionally out of scope for this initial fetcher.
+
+## Related projects
+
+- https://github.com/runnel/kojamees: MCP server and command-line for Korto Pro
