@@ -4,6 +4,8 @@ from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from korto_archiver.archive import html_to_text, message_key, parse_korto_datetime, write_email
 
 
@@ -17,6 +19,12 @@ def test_parse_korto_datetime_uses_tallinn_timezone():
     assert parsed.month == 5
     assert parsed.hour == 13
     assert parsed.tzinfo is not None
+
+
+def test_parse_korto_datetime_raises_on_missing_or_unparseable():
+    for value in (None, "", "not-a-date"):
+        with pytest.raises(ValueError, match="Cannot parse Korto datetime"):
+            parse_korto_datetime(value)
 
 
 def test_message_key_is_filesystem_safe():
