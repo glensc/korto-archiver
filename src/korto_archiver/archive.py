@@ -92,7 +92,9 @@ def _set_common_headers(
     email["From"] = sender or "Korto resident message"
     email["To"] = recipient or "Korto residents"
     email["Subject"] = subject or "(No subject)"
-    email["Date"] = format_datetime(parse_korto_datetime(date_value))
+    parsed_date = parse_korto_datetime_or_none(date_value)
+    if parsed_date is not None:
+        email["Date"] = format_datetime(parsed_date)
     email["Message-ID"] = message_id
     email["X-Korto-Archived"] = "true"
 
