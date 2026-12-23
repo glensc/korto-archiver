@@ -26,7 +26,9 @@ class ListedMessages:
         return len(self._items)
 
     def values(self) -> list[dict[str, Any]]:
-        return list(self._items.values())
+        # Saved as lists/messages.json; use the deterministic archive order
+        # rather than API insertion order so re-archiving does not reshuffle it.
+        return [item for _, item in self.in_archive_order()]
 
     def in_archive_order(self) -> list[tuple[MessageRef, dict[str, Any]]]:
         return sorted(
