@@ -1,7 +1,5 @@
 from typing import Any
 
-import pytest
-
 from korto_archiver.listed import ListedMessages
 from korto_archiver.models import MessageRef
 
@@ -117,7 +115,6 @@ def test_values_sorted_in_archive_order_regardless_of_insertion_order():
     assert len(listed) == 4
 
 
-@pytest.mark.skip(reason="in_archive_order sorts datetime strings lexically, not chronologically")
 def test_in_archive_order_by_parsed_datetime_then_type_then_id():
     listed = ListedMessages()
     listed.add_many(
