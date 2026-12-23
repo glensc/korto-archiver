@@ -48,7 +48,8 @@ def html_to_text(value: str | None) -> str:
     return text.strip()
 
 
-def parse_korto_datetime(value: str | None) -> datetime:
+def parse_korto_datetime_or_none(value: str | None) -> datetime | None:
+    """Parse a Korto datetime, returning None for missing or unparseable values."""
     if value:
         for fmt in ("%d.%m.%Y %H:%M", "%d.%m.%Y %H:%M:%S"):
             try:
@@ -60,7 +61,14 @@ def parse_korto_datetime(value: str | None) -> datetime:
             return parsed.replace(tzinfo=TALLINN) if parsed.tzinfo is None else parsed
         except ValueError:
             pass
-    return datetime.now(TALLINN)
+    return None
+
+
+def parse_korto_datetime(value: str | None) -> datetime:
+    parsed = parse_korto_datetime_or_none(value)
+    if parsed is None:
+        raise ValueError(f"Cannot parse Korto datetime: {value!r}")
+    return parsed
 
 
 def safe_name(value: str) -> str:
