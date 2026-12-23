@@ -144,3 +144,13 @@ def test_in_archive_order_by_parsed_datetime_then_type_then_id():
         MessageRef("DISCUSSION", "2"),
     ]
     assert [item["id"] for _, item in ordered] == ["8", "1", "19", "20", "7", "9", "10", "2"]
+
+
+def test_in_archive_order_dst_equivalent_instants_reach_id_tiebreaker():
+    ambiguous = _item("2", datetime="25.10.2026 03:30")
+    fixed_offset = _item("1", datetime="2026-10-25T03:30:00+03:00")
+
+    for seq in ([ambiguous, fixed_offset], [fixed_offset, ambiguous]):
+        listed = ListedMessages()
+        listed.add_many(seq, archived=False)
+        assert [item["id"] for item in listed.values()] == ["1", "2"]
