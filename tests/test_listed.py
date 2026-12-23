@@ -92,14 +92,21 @@ def test_key_converts_type_and_id_to_str():
     assert listed.in_archive_order()[0][0] == MessageRef(message_type="123", id="867406")
 
 
-def test_values_insertion_order_first_seen_despite_overwrite():
+def test_values_sorted_in_archive_order_regardless_of_insertion_order():
     listed = ListedMessages()
     listed.add_many(
-        [_item("111"), _item("222", subject="first 222"), _item("333")],
+        [
+            _item("333", datetime="2026-01-03 10:00"),
+            _item("111", datetime="2026-01-01 10:00"),
+            _item("222", subject="first 222", datetime="2026-01-02 10:00"),
+        ],
         archived=False,
     )
     listed.add_many(
-        [_item("222", subject="second 222"), _item("444")],
+        [
+            _item("444", datetime="2026-01-04 10:00"),
+            _item("222", subject="second 222", datetime="2026-01-02 10:00"),
+        ],
         archived=True,
     )
 
