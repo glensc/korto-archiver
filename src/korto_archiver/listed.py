@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from .archive import parse_korto_datetime_or_none
 from .models import MessageRef
+
+_EPOCH_UTC = datetime.min.replace(tzinfo=timezone.utc)
 
 
 class ListedMessages:
@@ -26,10 +30,18 @@ class ListedMessages:
         return len(self._items)
 
     def values(self) -> list[dict[str, Any]]:
-        return list(self._items.values())
+        # Saved as lists/messages.json; use the deterministic archive order
+        # rather than API insertion order so re-archiving does not reshuffle it.
+        return [item for _, item in self.in_archive_order()]
 
     def in_archive_order(self) -> list[tuple[MessageRef, dict[str, Any]]]:
-        return sorted(
-            self._items.items(),
-            key=lambda pair: (str(pair[1].get("datetime") or ""), pair[0].message_type, pair[0].id),
-        )
+        return sorted(self._items.items(), key=self._order_key)
+
+    @staticmethod
+    def _order_key(pair: tuple[MessageRef, dict[str, Any]]) -> tuple[int, datetime, str, str]:
+        raw = pair[1].get("datetime")
+        parsed = parse_korto_datetime_or_none(raw if isinstance(raw, str) else None)
+        if parsed is None:
+            # Missing or unparseable datetimes sort in their own bucket before real messages.
+            return (0, _EPOCH_UTC, pair[0].message_type, pair[0].id)
+        return (1, parsed.astimezone(timezone.utc), pair[0].message_type, pair[0].id)

@@ -92,14 +92,21 @@ def test_key_converts_type_and_id_to_str():
     assert listed.in_archive_order()[0][0] == MessageRef(message_type="123", id="867406")
 
 
-def test_values_insertion_order_first_seen_despite_overwrite():
+def test_values_sorted_in_archive_order_regardless_of_insertion_order():
     listed = ListedMessages()
     listed.add_many(
-        [_item("111"), _item("222", subject="first 222"), _item("333")],
+        [
+            _item("333", datetime="2026-01-03 10:00"),
+            _item("111", datetime="2026-01-01 10:00"),
+            _item("222", subject="first 222", datetime="2026-01-02 10:00"),
+        ],
         archived=False,
     )
     listed.add_many(
-        [_item("222", subject="second 222"), _item("444")],
+        [
+            _item("444", datetime="2026-01-04 10:00"),
+            _item("222", subject="second 222", datetime="2026-01-02 10:00"),
+        ],
         archived=True,
     )
 
@@ -108,16 +115,18 @@ def test_values_insertion_order_first_seen_despite_overwrite():
     assert len(listed) == 4
 
 
-def test_in_archive_order_by_datetime_string_then_type_then_id():
+def test_in_archive_order_by_parsed_datetime_then_type_then_id():
     listed = ListedMessages()
     listed.add_many(
         [
             _item("2", datetime="25.11.2026 10:47"),
             _item("10", datetime="25.11.2026 10:47"),
+            _item("20", datetime="01.05.2023 10:00"),
             _item("9", message_type="ANNOUNCEMENT", datetime="25.11.2026 10:47"),
-            _item("1", message_type="ZZZ"),  # missing datetime -> ""
-            _item("8", message_type="AAA", datetime=None),  # None datetime -> ""
-            _item("7", datetime="9.11.2026 09:00"),  # lexicographically after "25..."
+            _item("1", message_type="ZZZ"),  # missing datetime sorts first
+            _item("8", message_type="AAA", datetime=None),  # None datetime sorts first
+            _item("19", datetime="01.06.2019 10:00"),
+            _item("7", datetime="9.11.2026 09:00"),
         ],
         archived=False,
     )
@@ -127,9 +136,21 @@ def test_in_archive_order_by_datetime_string_then_type_then_id():
     assert [ref for ref, _item_dict in ordered] == [
         MessageRef("AAA", "8"),
         MessageRef("ZZZ", "1"),
+        MessageRef("DISCUSSION", "19"),
+        MessageRef("DISCUSSION", "20"),
+        MessageRef("DISCUSSION", "7"),
         MessageRef("ANNOUNCEMENT", "9"),
         MessageRef("DISCUSSION", "10"),
         MessageRef("DISCUSSION", "2"),
-        MessageRef("DISCUSSION", "7"),
     ]
-    assert [item["id"] for _, item in ordered] == ["8", "1", "9", "10", "2", "7"]
+    assert [item["id"] for _, item in ordered] == ["8", "1", "19", "20", "7", "9", "10", "2"]
+
+
+def test_in_archive_order_dst_equivalent_instants_reach_id_tiebreaker():
+    ambiguous = _item("2", datetime="25.10.2026 03:30")
+    fixed_offset = _item("1", datetime="2026-10-25T03:30:00+03:00")
+
+    for seq in ([ambiguous, fixed_offset], [fixed_offset, ambiguous]):
+        listed = ListedMessages()
+        listed.add_many(seq, archived=False)
+        assert [item["id"] for item in listed.values()] == ["1", "2"]
