@@ -13,7 +13,6 @@ def client(monkeypatch):
         yield client, respond
 
 
-@pytest.mark.skip(reason="Session errors lack cookie renewal instructions")
 @pytest.mark.parametrize("response", [
     httpx.Response(401),
     httpx.Response(403),
@@ -28,7 +27,6 @@ def test_session_hint(client, response):
     assert "secret-cookie" not in str(error.value)
 
 
-@pytest.mark.skip(reason="Missing apartment errors omit the apartment ID")
 def test_missing_apartment(client):
     api, respond = client
     respond(httpx.Response(200, json={"data": {"viewer": {"apartment": None}}}))

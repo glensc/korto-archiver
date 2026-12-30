@@ -6,6 +6,8 @@ import httpx
 
 from .graphql import GET_MESSAGE_QUERY, GET_MESSAGES_QUERY
 
+SESSION_HINT = "Your Korto session may have expired. Sign in again and update KORTO_COOKIE with the new Cookie header."
+
 
 class KortoAPIError(RuntimeError):
     """Raised when Korto returns an HTTP or GraphQL error."""
@@ -53,7 +55,8 @@ class KortoClient:
             json={"operationName": operation, "variables": variables, "query": query},
         )
         if response.is_error:
-            raise KortoAPIError(f"Korto API returned HTTP {response.status_code} for {operation}")
+            hint = f". {SESSION_HINT}" if response.status_code in (401, 403) else ""
+            raise KortoAPIError(f"Korto API returned HTTP {response.status_code} for {operation}{hint}")
         try:
             payload = response.json()
         except ValueError as exc:
@@ -63,6 +66,18 @@ class KortoClient:
             raise KortoAPIError(f"GraphQL error in {operation}: {messages}")
         if not isinstance(payload.get("data"), dict):
             raise KortoAPIError(f"Korto API response has no data for {operation}")
+        viewer = payload["data"].get("viewer")
+        if not isinstance(viewer, dict):
+            raise KortoAPIError(f"{operation} returned no valid viewer. {SESSION_HINT}")
+        apartment = viewer.get("apartment")
+        if not isinstance(apartment, dict):
+            raise KortoAPIError(
+                f"{operation} returned no apartment for ID {self.apartment_id}. "
+                f"Check --apartment-id and your access to this apartment. {SESSION_HINT}"
+            )
+        association = apartment.get("association")
+        if not isinstance(association, dict):
+            raise KortoAPIError(f"{operation} returned no association for apartment {self.apartment_id}")
         return payload["data"]
 
     def list_messages(self, archived: bool) -> list[dict[str, Any]]:
