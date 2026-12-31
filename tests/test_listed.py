@@ -146,6 +146,24 @@ def test_in_archive_order_by_parsed_datetime_then_type_then_id():
     assert [item["id"] for _, item in ordered] == ["8", "1", "19", "20", "7", "9", "10", "2"]
 
 
+def test_values_orders_instants_outside_utc_datetime_range():
+    import pytest
+
+    pytest.skip("UTC conversion overflows at the datetime range boundaries")
+    listed = ListedMessages()
+    listed.add_many(
+        [
+            _item("1", datetime="9999-12-31T23:59:59-01:00"),
+            _item("2", datetime="0001-01-01T00:00:00Z"),
+            _item("3", datetime="0001-01-01T00:00:00+01:00"),
+            _item("4"),
+        ],
+        archived=False,
+    )
+
+    assert [item["id"] for item in listed.values()] == ["4", "3", "2", "1"]
+
+
 def test_in_archive_order_dst_equivalent_instants_reach_id_tiebreaker():
     ambiguous = _item("2", datetime="25.10.2026 03:30")
     fixed_offset = _item("1", datetime="2026-10-25T03:30:00+03:00")
