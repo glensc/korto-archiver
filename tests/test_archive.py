@@ -4,6 +4,8 @@ from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from korto_archiver.archive import html_to_text, message_key, parse_korto_datetime, write_email
 
 
@@ -17,6 +19,12 @@ def test_parse_korto_datetime_uses_tallinn_timezone():
     assert parsed.month == 5
     assert parsed.hour == 13
     assert parsed.tzinfo is not None
+
+
+def test_parse_korto_datetime_raises_on_missing_or_unparseable():
+    for value in (None, "", "not-a-date"):
+        with pytest.raises(ValueError, match="Cannot parse Korto datetime"):
+            parse_korto_datetime(value)
 
 
 def test_message_key_is_filesystem_safe():
@@ -79,6 +87,20 @@ def _write(msg: dict[str, Any], path: Path, tmp_path: Path, **overrides: Any) ->
 def _boundaries(path: Path) -> list[str]:
     parsed = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
     return [part.get_boundary() for part in parsed.walk() if part.is_multipart()]
+
+
+def test_write_email_omits_date_header_when_datetime_unavailable(tmp_path: Path):
+    msg = _sample_message()
+    msg["datetime"] = None
+    path = _write(msg, tmp_path / "missing-date.eml", tmp_path)
+    parsed = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+    assert parsed["Date"] is None
+    assert parsed["Subject"] == msg["subject"]
+
+    msg["datetime"] = "not-a-date"
+    invalid_path = _write(msg, tmp_path / "invalid-date.eml", tmp_path)
+    invalid_parsed = BytesParser(policy=policy.default).parsebytes(invalid_path.read_bytes())
+    assert invalid_parsed["Date"] is None
 
 
 def test_write_email_is_deterministic(tmp_path: Path):
