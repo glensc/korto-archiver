@@ -147,9 +147,6 @@ def test_in_archive_order_by_parsed_datetime_then_type_then_id():
 
 
 def test_values_orders_instants_outside_utc_datetime_range():
-    import pytest
-
-    pytest.skip("UTC conversion overflows at the datetime range boundaries")
     listed = ListedMessages()
     listed.add_many(
         [

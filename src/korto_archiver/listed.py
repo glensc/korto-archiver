@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
 from .archive import parse_korto_datetime_or_none
@@ -38,10 +38,11 @@ class ListedMessages:
         return sorted(self._items.items(), key=self._order_key)
 
     @staticmethod
-    def _order_key(pair: tuple[MessageRef, dict[str, Any]]) -> tuple[int, datetime, str, str]:
+    def _order_key(pair: tuple[MessageRef, dict[str, Any]]) -> tuple[int, timedelta, str, str]:
         raw = pair[1].get("datetime")
         parsed = parse_korto_datetime_or_none(raw if isinstance(raw, str) else None)
         if parsed is None:
             # Missing or unparseable datetimes sort in their own bucket before real messages.
-            return (0, _EPOCH_UTC, pair[0].message_type, pair[0].id)
-        return (1, parsed.astimezone(timezone.utc), pair[0].message_type, pair[0].id)
+            return (0, timedelta(0), pair[0].message_type, pair[0].id)
+        # A timedelta can represent instants outside the UTC datetime range.
+        return (1, parsed - _EPOCH_UTC, pair[0].message_type, pair[0].id)
